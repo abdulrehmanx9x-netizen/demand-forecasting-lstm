@@ -12,7 +12,21 @@ Forecasting daily retail/automotive-style sales with a PyTorch LSTM, benchmarked
 - Metrics: MAE and RMSE on the held-out test period.
 
 ## Data
-Kaggle: [Store Item Demand Forecasting Challenge](https://www.kaggle.com/c/demand-forecasting-kernels-only) (`train.csv`). Put it at `data/train.csv`. Any CSV with `date` and `sales` columns works.
+Real retail data from the **M5 (Walmart) competition**, via the public Hugging Face repo [`autogluon/chronos_datasets`](https://huggingface.co/datasets/autogluon/chronos_datasets) (subset `m5`), no login required. Used here: total daily unit sales for store `CA_1` summed over all 3,049 items, 1,969 days (2011-01-29 to 2016-06-19). Any CSV with `date` and `sales` columns works (e.g. the Kaggle Store Item Demand `train.csv`).
+
+Build the CSV:
+```python
+import numpy as np, pandas as pd
+from datasets import load_dataset
+d = load_dataset('autogluon/chronos_datasets', 'm5', split='train')
+d = d.filter(lambda s: s == 'CA_1', input_columns=['store_id'])
+T = max(len(t) for t in d['timestamp'])
+ts = pd.to_datetime([x for x in d['timestamp'] if len(x) == T][0])
+tot = np.zeros(T)
+for a in d['target']:                      # series are right-aligned (items launch at different dates)
+    tot[T-len(a):] += np.nan_to_num(np.array(a, dtype=float))
+pd.DataFrame({'date': ts, 'sales': tot}).to_csv('data/train.csv', index=False)
+```
 
 ## Run
 ```bash
@@ -23,14 +37,19 @@ python train.py --demo      # synthetic smoke test, checks the code runs (not a 
 Outputs `reports/results.json` and `reports/forecast.png`.
 
 ## Results
-> Fill in after running on the real dataset (numbers from `reports/results.json`).
+Real M5 data (store CA_1, daily total units), chronological 70/15/15 split, 28-day lookback, one-step-ahead forecast, 60 epochs, seed 42. Test set: the last 296 days. Units are items sold per day.
 
 | Model | MAE | RMSE |
 |---|---|---|
-| Naive (last value) | | |
-| Seasonal naive (7d) | | |
-| Gradient boosting | | |
-| LSTM | | |
+| Naive (last value) | 713.4 | 955.0 |
+| Seasonal naive (7d) | 436.6 | 615.1 |
+| Gradient boosting | 317.2 | **459.9** |
+| LSTM | **306.7** | 467.2 |
+
+**Takeaways**
+- Both learned models cut error by roughly 30% vs. the strong seasonal-naive baseline, so learning clearly helps here.
+- The LSTM has the best MAE, while gradient boosting has the best RMSE. With one series, one seed and one test window, the two are effectively tied, so I would not claim the deep model wins.
+- Likely improvements: calendar/holiday and price features (M5 provides them), multi-step forecasting, multiple seeds for a confidence range, and per-item or hierarchical models.
 
 ## Ideas to extend
 Add calendar/promotion features, multi-step forecasting, a Temporal CNN / Transformer, or a Streamlit demo.
